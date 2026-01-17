@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🌐 Network Monitor</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary-color: #2563eb;
+            --secondary-color: #7c3aed;
+            --success-color: #10b981;
+            --danger-color: #ef4444;
+            --warning-color: #f59e0b;
+            --dark-bg: #0f172a;
+            --card-bg: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --border-color: #334155;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: var(--text-primary);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: var(--card-bg);
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+
+        .status-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 2px solid var(--success-color);
+            border-radius: 20px;
+            font-size: 0.9em;
+            margin-top: 10px;
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            background: var(--success-color);
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .section {
+            margin-bottom: 30px;
+        }
+
+        .section-title {
+            font-size: 1.5em;
+            margin-bottom: 15px;
+            padding-left: 10px;
+            border-left: 4px solid var(--primary-color);
+        }
+
+        .row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+            align-items: start;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border-color);
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .card-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 250px;
+            width: 100%;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        .card-header-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .card-icon {
+            font-size: 1.8em;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .card-title {
+            font-size: 1.2em;
+            font-weight: 600;
+        }
+
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 8px 0;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+        }
+
+        .stat-label {
+            color: var(--text-secondary);
+            font-size: 0.85em;
+        }
+
+        .stat-value {
+            font-weight: 600;
+            font-size: 1em;
+            color: var(--text-primary);
+        }
+
+        .speed-display {
+            text-align: center;
+            padding: 15px;
+            margin: 10px 0;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 12px;
+            border: 2px solid var(--border-color);
+            min-height: 100px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .speed-display.download {
+            border-color: var(--success-color);
+        }
+
+        .speed-display.upload {
+            border-color: var(--warning-color);
+        }
+
+        .speed-label {
+            font-size: 0.85em;
+            color: var(--text-secondary);
+            margin-bottom: 5px;
+        }
+
+        .speed-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: var(--text-primary);
+            min-height: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .speed-value.large {
+            font-size: 2.5em;
+            color: var(--text-primary);
+        }
+
+        .speed-value.download-color {
+            color: var(--success-color);
+        }
+
+        .speed-value.upload-color {
+            color: var(--warning-color);
+        }
+
+        .btn {
+            padding: 12px 24px;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1em;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            width: 100%;
+        }
+
+        .btn:hover {
+            transform: scale(1.02);
+            box-shadow: 0 5px 20px rgba(37, 99, 235, 0.4);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .quality-indicator {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 0.8em;
+            font-weight: 600;
+        }
+
+        .quality-excellent {
+            background: rgba(16, 185, 129, 0.2);
+            color: var(--success-color);
+        }
+
+        .quality-good {
+            background: rgba(16, 185, 129, 0.2);
+            color: #22c55e;
+        }
+
+        .quality-fair {
+            background: rgba(245, 158, 11, 0.2);
+            color: var(--warning-color);
+        }
+
+        .quality-poor {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--danger-color);
+        }
+
+        .progress-text {
+            text-align: center;
+            padding: 12px;
+            background: rgba(37, 99, 235, 0.1);
+            border-radius: 8px;
+            margin: 10px 0;
+            font-style: italic;
+            color: var(--text-secondary);
+            font-size: 0.9em;
+        }
+
+        .compact-speeds {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin: 10px 0;
+        }
+
+        @media (max-width: 968px) {
+            .row {
+                grid-template-columns: 1fr;
+            }
+            
+            .header h1 {
+                font-size: 1.8em;
+            }
+
+            .speed-value {
+                font-size: 2em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><i class="fas fa-wifi"></i> Network Monitor</h1>
+        <p style="color: var(--text-secondary); margin: 10px 0;">Hálózati minőség és internet sebesség figyelő</p>
+        <div class="status-indicator">
+            <div class="status-dot"></div>
+            <span>Élő monitoring aktív</span>
+        </div>
+    </div>
+
+    <!-- 1. SEBESSÉG TESZT SZEKCIÓ -->
+    <div class="section">
+        <h2 class="section-title"><i class="fas fa-tachometer-alt"></i> Internet Sebesség Teszt</h2>
+        
+        <div class="row">
+            <!-- Speedtest eredmények -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-header-left">
+                        <i class="fas fa-download card-icon"></i>
+                        <span class="card-title">Sebesség Eredmények</span>
+                    </div>
+                </div>
+                <div class="card-content">
+                    <div class="compact-speeds">
+                        <div class="speed-display download">
+                            <div class="speed-label">⬇️ Letöltés</div>
+                            <div class="speed-value large download-color" id="max-download-speed">
+                                <span>-- Mbps</span>
+                            </div>
+                        </div>
+                        <div class="speed-display upload">
+                            <div class="speed-label">⬆️ Feltöltés</div>
+                            <div class="speed-value large upload-color" id="max-upload-speed">
+                                <span>-- Mbps</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">📊 Átlag letöltés:</span>
+                        <span class="stat-value">
+                            <span id="avg-download-speed" style="color: var(--success-color);">-- Mbps</span>
+                            <span class="quality-indicator" id="download-quality" style="margin-left: 10px;">--</span>
+                        </span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">📊 Átlag feltöltés:</span>
+                        <span class="stat-value">
+                            <span id="avg-upload-speed" style="color: var(--warning-color);">-- Mbps</span>
+                            <span class="quality-indicator" id="upload-quality" style="margin-left: 10px;">--</span>
+                        </span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Ping:</span>
+                        <span class="stat-value" id="speedtest-ping">-- ms</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Utolsó teszt:</span>
+                        <span class="stat-value" id="speed-last-update">Nincs még</span>
+                    </div>
+                    <button class="btn" id="speedtest-btn" onclick="runSpeedtest()">
+                        <i class="fas fa-sync"></i> Speedtest Futtatása
+                    </button>
+                </div>
+            </div>
+
+            <!-- Valós idejű speedtest grafikon -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-header-left">
+                        <i class="fas fa-chart-line card-icon"></i>
+                        <span class="card-title">Valós idejű mérés</span>
+                    </div>
+                </div>
+                <div class="card-content">
+                    <div id="speedtest-status" class="progress-text">
+                        Speedtest nem fut. Kattints a gombra a méréshez!
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="speedChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. PING / LATENCY SZEKCIÓ -->
+    <div class="section">
+        <h2 class="section-title"><i class="fas fa-heartbeat"></i> Ping & Latency</h2>
+        
+        <div class="row">
+            <!-- Ping adatok -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-header-left">
+                        <i class="fas fa-stopwatch card-icon"></i>
+                        <span class="card-title">Ping Mérések</span>
+                    </div>
+                </div>
+                <div class="card-content">
+                    <div class="stat-row">
+                        <span class="stat-label">🔵 Google (8.8.8.8):</span>
+                        <span class="stat-value" id="ping-google">-- ms</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">🟣 Cloudflare (1.1.1.1):</span>
+                        <span class="stat-value" id="ping-cloudflare">-- ms</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">📊 Átlag:</span>
+                        <span class="stat-value" id="ping-average">-- ms</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">⏱️ DNS Query:</span>
+                        <span class="stat-value" id="dns-time">-- ms</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Minőség:</span>
+                        <span class="quality-indicator" id="ping-quality">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Ping történet grafikon -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-header-left">
+                        <i class="fas fa-chart-area card-icon"></i>
+                        <span class="card-title">Ping Történet (60 mp)</span>
+                    </div>
+                </div>
+                <div class="card-content">
+                    <div class="chart-wrapper">
+                        <canvas id="pingChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. WIFI & HÁLÓZAT SZEKCIÓ -->
+    <div class="section">
+        <h2 class="section-title"><i class="fas fa-signal"></i> WiFi & Hálózati Info</h2>
+        
+        <div class="row">
+            <!-- WiFi jelerősség -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-header-left">
+                        <i class="fas fa-wifi card-icon"></i>
+                        <span class="card-title">WiFi Jelerősség</span>
+                    </div>
+                </div>
+                <div class="card-content">
+                    <div class="speed-display">
+                        <div class="speed-label">Jel erősség</div>
+                        <div class="speed-value large" id="wifi-signal" style="color: var(--primary-color);">-- %</div>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">SSID:</span>
+                        <span class="stat-value" id="wifi-ssid">--</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Link sebesség:</span>
+                        <span class="stat-value" id="wifi-speed">-- Mbps</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Csatorna:</span>
+                        <span class="stat-value" id="wifi-channel">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Hálózati információk -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-header-left">
+                        <i class="fas fa-globe card-icon"></i>
+                        <span class="card-title">Hálózati Adatok</span>
+                    </div>
+                </div>
+                <div class="card-content">
+                    <div class="stat-row">
+                        <span class="stat-label">Hostname:</span>
+                        <span class="stat-value" id="hostname">--</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Helyi IP:</span>
+                        <span class="stat-value" id="local-ip">--</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Külső IP:</span>
+                        <span class="stat-value" id="external-ip">--</span>
+                    </div>
+                    <div class="stat-row">
+                        <span class="stat-label">Packet Loss:</span>
+                        <span class="stat-value" id="packet-loss">0%</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Socket.IO kapcsolat
+        const socket = io({
+            transports: ['websocket', 'polling'],
+            upgrade: true,
+            reconnection: true,
+            reconnectionDelay: 1000,
+            reconnectionAttempts: 10
+        });
+
+        // Speedtest Chart (csak teszt közben)
+        const speedCtx = document.getElementById('speedChart').getContext('2d');
+        let speedTestData = { download: [], upload: [], labels: [] };
+        let speedTestRunning = false;
+
+        const speedChart = new Chart(speedCtx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Letöltés (Mbps)',
+                    data: [],
+                    borderColor: '#10b981',
+                    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                    tension: 0.4,
+                    fill: true
+                }, {
+                    label: 'Feltöltés (Mbps)',
+                    data: [],
+                    borderColor: '#f59e0b',
+                    backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                    tension: 0.4,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: { duration: 0 },
+                plugins: {
+                    legend: {
+                        labels: { color: '#f1f5f9', font: { size: 14 } }
+                    }
+                },
+                scales: {
+                    x: {
+                        ticks: { color: '#94a3b8' },
+                        grid: { color: 'rgba(148, 163, 184, 0.1)' }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        ticks: { 
+                            color: '#94a3b8',
+                            callback: function(value) {
+                                return value + ' Mbps';
+                            }
+                        },
+                        grid: { color: 'rgba(148, 163, 184, 0.1)' }
+                    }
+                }
+            }
+        });
+
+        // Ping Chart
+        const pingCtx = document.getElementById('pingChart').getContext('2d');
+        const pingChart = new Chart(pingCtx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Google (8.8.8.8)',
+                    data: [],
+                    borderColor: '#2563eb',
+                    backgroundColor: 'rgba(37, 99, 235, 0.1)',
+                    tension: 0.4,
+                    fill: true
+                }, {
+                    label: 'Cloudflare (1.1.1.1)',
+                    data: [],
+                    borderColor: '#7c3aed',
+                    backgroundColor: 'rgba(124, 58, 237, 0.1)',
+                    tension: 0.4,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        labels: { color: '#f1f5f9', font: { size: 14 } }
+                    }
+                },
+                scales: {
+                    x: {
+                        ticks: { color: '#94a3b8' },
+                        grid: { color: 'rgba(148, 163, 184, 0.1)' }
+                    },
+                    y: {
+                        ticks: { 
+                            color: '#94a3b8',
+                            callback: function(value) {
+                                return value + ' ms';
+                            }
+                        },
+                        grid: { color: 'rgba(148, 163, 184, 0.1)' }
+                    }
+                }
+            }
+        });
+
+        // Socket események
+        socket.on('connect', () => {
+            console.log('✅ Csatlakozva');
+            document.querySelector('.status-dot').style.background = '#10b981';
+        });
+
+        socket.on('disconnect', () => {
+            console.log('❌ Kapcsolat megszakadt');
+            document.querySelector('.status-dot').style.background = '#ef4444';
+        });
+
+        socket.on('network_update', (data) => {
+            updateUI(data);
+        });
+
+        // Speedtest események
+        socket.on('speed_test_started', (data) => {
+            startSpeedTest();
+        });
+
+        socket.on('speed_test_progress', (data) => {
+            updateSpeedTestProgress(data);
+        });
+
+        socket.on('speed_test_complete', (data) => {
+            completeSpeedTest(data);
+        });
+
+        socket.on('speed_test_error', (data) => {
+            speedTestRunning = false;
+            document.getElementById('speedtest-status').innerHTML = '<span style="color: #ef4444;">⚠️ ' + data.message + '</span>';
+            document.getElementById('speedtest-btn').disabled = false;
+            document.getElementById('speedtest-btn').innerHTML = '<i class="fas fa-sync"></i> Speedtest Futtatása';
+            
+            // Töröljük a grafikont hiba esetén
+            speedChart.data.labels = [];
+            speedChart.data.datasets[0].data = [];
+            speedChart.data.datasets[1].data = [];
+            speedChart.update();
+        });
+
+        function updateUI(data) {
+            // Ping adatok
+            if (data.ping.google) {
+                document.getElementById('ping-google').textContent = data.ping.google + ' ms';
+            } else {
+                document.getElementById('ping-google').textContent = 'Timeout';
+            }
+            
+            if (data.ping.cloudflare) {
+                document.getElementById('ping-cloudflare').textContent = data.ping.cloudflare + ' ms';
+            } else {
+                document.getElementById('ping-cloudflare').textContent = 'Timeout';
+            }
+            
+            if (data.ping.average) {
+                const avgPing = data.ping.average;
+                document.getElementById('ping-average').textContent = avgPing + ' ms';
+                
+                const qualityEl = document.getElementById('ping-quality');
+                if (avgPing < 30) {
+                    qualityEl.textContent = 'Kiváló';
+                    qualityEl.className = 'quality-indicator quality-excellent';
+                } else if (avgPing < 60) {
+                    qualityEl.textContent = 'Jó';
+                    qualityEl.className = 'quality-indicator quality-good';
+                } else if (avgPing < 100) {
+                    qualityEl.textContent = 'Közepes';
+                    qualityEl.className = 'quality-indicator quality-fair';
+                } else {
+                    qualityEl.textContent = 'Gyenge';
+                    qualityEl.className = 'quality-indicator quality-poor';
+                }
+            }
+            
+            // DNS
+            if (data.dns_query_time) {
+                document.getElementById('dns-time').textContent = data.dns_query_time + ' ms';
+            }
+            
+            // WiFi - csak ha van adat
+            if (data.wifi.signal_strength > 0) {
+                document.getElementById('wifi-signal').innerHTML = '<span>' + data.wifi.signal_strength + ' %</span>';
+            } else {
+                document.getElementById('wifi-signal').innerHTML = '<span style="font-size: 0.6em;">Nincs WiFi</span>';
+            }
+            document.getElementById('wifi-ssid').textContent = data.wifi.ssid;
+            document.getElementById('wifi-speed').textContent = data.wifi.link_speed + ' Mbps';
+            document.getElementById('wifi-channel').textContent = data.wifi.channel;
+            
+            // Hálózat
+            document.getElementById('hostname').textContent = data.network.hostname;
+            document.getElementById('local-ip').textContent = data.network.local_ip;
+            document.getElementById('external-ip').textContent = data.network.external_ip;
+            document.getElementById('packet-loss').textContent = data.packet_loss + '%';
+            
+            // Speedtest eredmények - csak ha nem fut éppen teszt (villanás elkerülése)
+            if (data.speed_test && data.speed_test.download > 0 && !speedTestRunning) {
+                document.getElementById('max-download-speed').innerHTML = '<span>' + data.speed_test.download + ' Mbps</span>';
+                document.getElementById('max-upload-speed').innerHTML = '<span>' + data.speed_test.upload + ' Mbps</span>';
+                document.getElementById('speed-last-update').textContent = data.speed_test.last_update;
+                
+                // Átlag sebesség megjelenítése
+                if (data.speed_test.avg_download !== undefined) {
+                    document.getElementById('avg-download-speed').textContent = data.speed_test.avg_download + ' Mbps';
+                }
+                if (data.speed_test.avg_upload !== undefined) {
+                    document.getElementById('avg-upload-speed').textContent = data.speed_test.avg_upload + ' Mbps';
+                }
+                
+                // Ping megjelenítése
+                if (data.speed_test.ping) {
+                    document.getElementById('speedtest-ping').textContent = data.speed_test.ping + ' ms';
+                }
+                
+                // Minőség osztályzás
+                const dlQuality = getSpeedQuality(data.speed_test.download, false);
+                const dlEl = document.getElementById('download-quality');
+                dlEl.textContent = dlQuality.text;
+                dlEl.className = 'quality-indicator ' + dlQuality.class;
+                
+                const ulQuality = getSpeedQuality(data.speed_test.upload, true);
+                const ulEl = document.getElementById('upload-quality');
+                ulEl.textContent = ulQuality.text;
+                ulEl.className = 'quality-indicator ' + ulQuality.class;
+            }
+            
+            // Ping grafikon
+            if (data.history && !speedTestRunning) {
+                pingChart.data.labels = data.history.timestamps;
+                pingChart.data.datasets[0].data = data.history.ping_google;
+                pingChart.data.datasets[1].data = data.history.ping_cloudflare;
+                pingChart.update('none');
+            }
+        }
+
+        function startSpeedTest() {
+            speedTestRunning = true;
+            document.getElementById('speedtest-btn').disabled = true;
+            document.getElementById('speedtest-btn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Mérés folyamatban...';
+            document.getElementById('speedtest-status').textContent = 'Speedtest indítása...';
+            
+            // Értékek alaphelyzetbe állítása (villanás elkerülése)
+            document.getElementById('max-download-speed').innerHTML = '<span>Mérés...</span>';
+            document.getElementById('max-upload-speed').innerHTML = '<span>Mérés...</span>';
+            document.getElementById('avg-download-speed').textContent = '-- Mbps';
+            document.getElementById('avg-upload-speed').textContent = '-- Mbps';
+            document.getElementById('download-quality').textContent = '--';
+            document.getElementById('download-quality').className = 'quality-indicator';
+            document.getElementById('upload-quality').textContent = '--';
+            document.getElementById('upload-quality').className = 'quality-indicator';
+            
+            // Tisztítsuk a grafikont
+            speedTestData = { download: [], upload: [], labels: [] };
+            speedChart.data.labels = [];
+            speedChart.data.datasets[0].data = [];
+            speedChart.data.datasets[1].data = [];
+            speedChart.update();
+        }
+
+        function updateSpeedTestProgress(data) {
+            document.getElementById('speedtest-status').textContent = data.message;
+            
+            // Aktuális sebesség megjelenítése
+            if (data.download !== undefined) {
+                document.getElementById('max-download-speed').innerHTML = '<span>' + data.download + ' Mbps</span>';
+            }
+            if (data.upload !== undefined) {
+                document.getElementById('max-upload-speed').innerHTML = '<span>' + data.upload + ' Mbps</span>';
+            }
+            
+            if (data.progress) {
+                const timestamp = new Date().toLocaleTimeString();
+                speedTestData.labels.push(timestamp);
+                speedTestData.download.push(data.download || 0);
+                speedTestData.upload.push(data.upload || 0);
+                
+                // Csak az utolsó 50 pontot tartjuk
+                if (speedTestData.labels.length > 50) {
+                    speedTestData.labels.shift();
+                    speedTestData.download.shift();
+                    speedTestData.upload.shift();
+                }
+                
+                speedChart.data.labels = speedTestData.labels;
+                speedChart.data.datasets[0].data = speedTestData.download;
+                speedChart.data.datasets[1].data = speedTestData.upload;
+                speedChart.update('none');
+            }
+        }
+
+        function getSpeedQuality(speed, isUpload) {
+            // Letöltésnél és feltöltésnél más küszöbértékek
+            if (isUpload) {
+                if (speed >= 50) return { text: 'Kiváló', class: 'quality-excellent' };
+                if (speed >= 20) return { text: 'Jó', class: 'quality-good' };
+                if (speed >= 5) return { text: 'Közepes', class: 'quality-fair' };
+                return { text: 'Gyenge', class: 'quality-poor' };
+            } else {
+                if (speed >= 100) return { text: 'Kiváló', class: 'quality-excellent' };
+                if (speed >= 50) return { text: 'Jó', class: 'quality-good' };
+                if (speed >= 10) return { text: 'Közepes', class: 'quality-fair' };
+                return { text: 'Gyenge', class: 'quality-poor' };
+            }
+        }
+
+        function completeSpeedTest(data) {
+            console.log('Speedtest complete data:', data);
+            speedTestRunning = false;
+            document.getElementById('speedtest-btn').disabled = false;
+            document.getElementById('speedtest-btn').innerHTML = '<i class="fas fa-sync"></i> Speedtest Futtatása';
+            document.getElementById('speedtest-status').textContent = 'Teszt kész! Eredmények fent láthatók.';
+            
+            document.getElementById('max-download-speed').innerHTML = '<span>' + data.download + ' Mbps</span>';
+            document.getElementById('max-upload-speed').innerHTML = '<span>' + data.upload + ' Mbps</span>';
+            document.getElementById('speed-last-update').textContent = data.last_update;
+            
+            // Átlag sebesség megjelenítése
+            console.log('avg_download:', data.avg_download, 'avg_upload:', data.avg_upload);
+            document.getElementById('avg-download-speed').textContent = (data.avg_download || data.download) + ' Mbps';
+            document.getElementById('avg-upload-speed').textContent = (data.avg_upload || data.upload) + ' Mbps';
+            
+            // Ping megjelenítése
+            if (data.ping) {
+                document.getElementById('speedtest-ping').textContent = data.ping + ' ms';
+            }
+            
+            // Minőség osztályzás
+            const dlQuality = getSpeedQuality(data.download, false);
+            const dlEl = document.getElementById('download-quality');
+            dlEl.textContent = dlQuality.text;
+            dlEl.className = 'quality-indicator ' + dlQuality.class;
+            
+            const ulQuality = getSpeedQuality(data.upload, true);
+            const ulEl = document.getElementById('upload-quality');
+            ulEl.textContent = ulQuality.text;
+            ulEl.className = 'quality-indicator ' + ulQuality.class;
+        }
+
+        function runSpeedtest() {
+            socket.emit('request_speedtest');
+        }
+    </script>
+</body>
+</html>

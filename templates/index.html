@@ -119,8 +119,9 @@
 
         .chart-wrapper {
             position: relative;
-            height: 250px;
+            height: 200px;
             width: 100%;
+            margin-bottom: 10px;
         }
 
         .card-header {
@@ -246,6 +247,47 @@
             transform: none;
         }
 
+        .duration-selector {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin: 15px 0;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+        }
+
+        .duration-selector label {
+            color: var(--text-secondary);
+            font-size: 0.9em;
+        }
+
+        .duration-select {
+            background: var(--dark-bg);
+            color: var(--text-primary);
+            border: 2px solid var(--border-color);
+            border-radius: 8px;
+            padding: 8px 16px;
+            font-size: 0.9em;
+            cursor: pointer;
+            transition: border-color 0.2s ease;
+        }
+
+        .duration-select:hover {
+            border-color: var(--primary-color);
+        }
+
+        .duration-select:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+        }
+
+        .duration-select option {
+            background: var(--dark-bg);
+            color: var(--text-primary);
+        }
+
         .quality-indicator {
             display: inline-block;
             padding: 4px 12px;
@@ -364,8 +406,21 @@
                         <span class="stat-value" id="speedtest-ping">-- ms</span>
                     </div>
                     <div class="stat-row">
+                        <span class="stat-label">Szerver:</span>
+                        <span class="stat-value" id="speedtest-server">--</span>
+                    </div>
+                    <div class="stat-row">
                         <span class="stat-label">Utolsó teszt:</span>
                         <span class="stat-value" id="speed-last-update">Nincs még</span>
+                    </div>
+                    <div class="duration-selector">
+                        <label for="test-duration">Teszt időtartam:</label>
+                        <select id="test-duration" class="duration-select">
+                            <option value="20">Gyors (~20s)</option>
+                            <option value="60">Normál (~1 perc)</option>
+                            <option value="120" selected>Hosszú (~2 perc)</option>
+                            <option value="240">Extra hosszú (~4 perc)</option>
+                        </select>
                     </div>
                     <button class="btn" id="speedtest-btn" onclick="runSpeedtest()">
                         <i class="fas fa-sync"></i> Speedtest Futtatása
@@ -386,7 +441,10 @@
                         Speedtest nem fut. Kattints a gombra a méréshez!
                     </div>
                     <div class="chart-wrapper">
-                        <canvas id="speedChart"></canvas>
+                        <canvas id="downloadChart"></canvas>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="uploadChart"></canvas>
                     </div>
                 </div>
             </div>
@@ -520,12 +578,50 @@
             reconnectionAttempts: 10
         });
 
-        // Speedtest Chart (csak teszt közben)
-        const speedCtx = document.getElementById('speedChart').getContext('2d');
-        let speedTestData = { download: [], upload: [], labels: [] };
+        // Speedtest Charts
+        const downloadCtx = document.getElementById('downloadChart').getContext('2d');
+        const uploadCtx = document.getElementById('uploadChart').getContext('2d');
+        let speedTestData = { 
+            download: [], 
+            upload: [], 
+            downloadLabels: [], 
+            uploadLabels: [] 
+        };
         let speedTestRunning = false;
 
-        const speedChart = new Chart(speedCtx, {
+        const chartOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 0 },
+            plugins: {
+                legend: {
+                    labels: { color: '#f1f5f9', font: { size: 12 } }
+                }
+            },
+            scales: {
+                x: {
+                    ticks: { 
+                        color: '#94a3b8',
+                        maxRotation: 0,
+                        autoSkip: true,
+                        maxTicksLimit: 10
+                    },
+                    grid: { color: 'rgba(148, 163, 184, 0.1)' }
+                },
+                y: {
+                    beginAtZero: true,
+                    ticks: { 
+                        color: '#94a3b8',
+                        callback: function(value) {
+                            return value + ' Mbps';
+                        }
+                    },
+                    grid: { color: 'rgba(148, 163, 184, 0.1)' }
+                }
+            }
+        };
+
+        const downloadChart = new Chart(downloadCtx, {
             type: 'line',
             data: {
                 labels: [],
@@ -536,7 +632,16 @@
                     backgroundColor: 'rgba(16, 185, 129, 0.1)',
                     tension: 0.4,
                     fill: true
-                }, {
+                }]
+            },
+            options: chartOptions
+        });
+
+        const uploadChart = new Chart(uploadCtx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
                     label: 'Feltöltés (Mbps)',
                     data: [],
                     borderColor: '#f59e0b',
@@ -545,32 +650,7 @@
                     fill: true
                 }]
             },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                animation: { duration: 0 },
-                plugins: {
-                    legend: {
-                        labels: { color: '#f1f5f9', font: { size: 14 } }
-                    }
-                },
-                scales: {
-                    x: {
-                        ticks: { color: '#94a3b8' },
-                        grid: { color: 'rgba(148, 163, 184, 0.1)' }
-                    },
-                    y: {
-                        beginAtZero: true,
-                        ticks: { 
-                            color: '#94a3b8',
-                            callback: function(value) {
-                                return value + ' Mbps';
-                            }
-                        },
-                        grid: { color: 'rgba(148, 163, 184, 0.1)' }
-                    }
-                }
-            }
+            options: chartOptions
         });
 
         // Ping Chart
@@ -653,13 +733,17 @@
             speedTestRunning = false;
             document.getElementById('speedtest-status').innerHTML = '<span style="color: #ef4444;">⚠️ ' + data.message + '</span>';
             document.getElementById('speedtest-btn').disabled = false;
+            document.getElementById('test-duration').disabled = false;
             document.getElementById('speedtest-btn').innerHTML = '<i class="fas fa-sync"></i> Speedtest Futtatása';
             
-            // Töröljük a grafikont hiba esetén
-            speedChart.data.labels = [];
-            speedChart.data.datasets[0].data = [];
-            speedChart.data.datasets[1].data = [];
-            speedChart.update();
+            // Töröljük a grafikonokat hiba esetén
+            downloadChart.data.labels = [];
+            downloadChart.data.datasets[0].data = [];
+            downloadChart.update();
+            
+            uploadChart.data.labels = [];
+            uploadChart.data.datasets[0].data = [];
+            uploadChart.update();
         });
 
         function updateUI(data) {
@@ -723,6 +807,11 @@
                 document.getElementById('max-upload-speed').innerHTML = '<span>' + data.speed_test.upload + ' Mbps</span>';
                 document.getElementById('speed-last-update').textContent = data.speed_test.last_update;
                 
+                // Szerver megjelenítése
+                if (data.speed_test.server) {
+                    document.getElementById('speedtest-server').textContent = data.speed_test.server;
+                }
+                
                 // Átlag sebesség megjelenítése
                 if (data.speed_test.avg_download !== undefined) {
                     document.getElementById('avg-download-speed').textContent = data.speed_test.avg_download + ' Mbps';
@@ -760,6 +849,9 @@
         function startSpeedTest() {
             speedTestRunning = true;
             document.getElementById('speedtest-btn').disabled = true;
+            document.getElementById('test-duration').disabled = true;
+            
+            const duration = document.getElementById('test-duration').value;
             document.getElementById('speedtest-btn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Mérés folyamatban...';
             document.getElementById('speedtest-status').textContent = 'Speedtest indítása...';
             
@@ -772,17 +864,32 @@
             document.getElementById('download-quality').className = 'quality-indicator';
             document.getElementById('upload-quality').textContent = '--';
             document.getElementById('upload-quality').className = 'quality-indicator';
+            document.getElementById('speedtest-server').textContent = 'Keresés...';
             
-            // Tisztítsuk a grafikont
-            speedTestData = { download: [], upload: [], labels: [] };
-            speedChart.data.labels = [];
-            speedChart.data.datasets[0].data = [];
-            speedChart.data.datasets[1].data = [];
-            speedChart.update();
+            // Tisztítsuk a grafikonokat
+            speedTestData = { 
+                download: [], 
+                upload: [], 
+                downloadLabels: [], 
+                uploadLabels: [] 
+            };
+            
+            downloadChart.data.labels = [];
+            downloadChart.data.datasets[0].data = [];
+            downloadChart.update();
+            
+            uploadChart.data.labels = [];
+            uploadChart.data.datasets[0].data = [];
+            uploadChart.update();
         }
 
         function updateSpeedTestProgress(data) {
             document.getElementById('speedtest-status').textContent = data.message;
+            
+            // Szerver megjelenítése
+            if (data.server) {
+                document.getElementById('speedtest-server').textContent = data.server;
+            }
             
             // Aktuális sebesség megjelenítése
             if (data.download !== undefined) {
@@ -792,23 +899,30 @@
                 document.getElementById('max-upload-speed').innerHTML = '<span>' + data.upload + ' Mbps</span>';
             }
             
+            // Pillanatnyi sebesség megjelenítése (ha van)
+            if (data.instant_download !== undefined && data.progress === 'download') {
+                document.getElementById('avg-download-speed').textContent = data.instant_download + ' Mbps (pillanatnyi)';
+            }
+            if (data.instant_upload !== undefined && data.progress === 'upload') {
+                document.getElementById('avg-upload-speed').textContent = data.instant_upload + ' Mbps (pillanatnyi)';
+            }
+            
             if (data.progress) {
                 const timestamp = new Date().toLocaleTimeString();
-                speedTestData.labels.push(timestamp);
-                speedTestData.download.push(data.download || 0);
-                speedTestData.upload.push(data.upload || 0);
                 
-                // Csak az utolsó 50 pontot tartjuk
-                if (speedTestData.labels.length > 50) {
-                    speedTestData.labels.shift();
-                    speedTestData.download.shift();
-                    speedTestData.upload.shift();
+                if (data.progress === 'download') {
+                    speedTestData.downloadLabels.push(timestamp);
+                    speedTestData.download.push(data.download || 0);
+                    downloadChart.data.labels = speedTestData.downloadLabels;
+                    downloadChart.data.datasets[0].data = speedTestData.download;
+                    downloadChart.update('none');
+                } else if (data.progress === 'upload') {
+                    speedTestData.uploadLabels.push(timestamp);
+                    speedTestData.upload.push(data.upload || 0);
+                    uploadChart.data.labels = speedTestData.uploadLabels;
+                    uploadChart.data.datasets[0].data = speedTestData.upload;
+                    uploadChart.update('none');
                 }
-                
-                speedChart.data.labels = speedTestData.labels;
-                speedChart.data.datasets[0].data = speedTestData.download;
-                speedChart.data.datasets[1].data = speedTestData.upload;
-                speedChart.update('none');
             }
         }
 
@@ -831,12 +945,20 @@
             console.log('Speedtest complete data:', data);
             speedTestRunning = false;
             document.getElementById('speedtest-btn').disabled = false;
+            document.getElementById('test-duration').disabled = false;
             document.getElementById('speedtest-btn').innerHTML = '<i class="fas fa-sync"></i> Speedtest Futtatása';
-            document.getElementById('speedtest-status').textContent = 'Teszt kész! Eredmények fent láthatók.';
+            
+            const durationText = data.duration ? ` (${data.duration}s teszt)` : '';
+            document.getElementById('speedtest-status').textContent = 'Teszt kész!' + durationText + ' Eredmények fent láthatók.';
             
             document.getElementById('max-download-speed').innerHTML = '<span>' + data.download + ' Mbps</span>';
             document.getElementById('max-upload-speed').innerHTML = '<span>' + data.upload + ' Mbps</span>';
             document.getElementById('speed-last-update').textContent = data.last_update;
+            
+            // Szerver megjelenítése
+            if (data.server) {
+                document.getElementById('speedtest-server').textContent = data.server;
+            }
             
             // Átlag sebesség megjelenítése
             console.log('avg_download:', data.avg_download, 'avg_upload:', data.avg_upload);
@@ -861,7 +983,8 @@
         }
 
         function runSpeedtest() {
-            socket.emit('request_speedtest');
+            const duration = parseInt(document.getElementById('test-duration').value);
+            socket.emit('request_speedtest', { duration: duration });
         }
     </script>
 </body>
